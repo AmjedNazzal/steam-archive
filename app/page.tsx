@@ -1,103 +1,284 @@
+"use client";
+
 import Image from "next/image";
+import { useCallback, useEffect, useState } from "react";
+import { fetchGameDetails, fetchSteamGames } from "./lib/data";
+import useGamesContext from "./context/gamesContext";
+import GameDetailsModal from "./modals/gameDetailsModal";
+
+const steamTags = [
+  { genre: "Action", id: 19 },
+  { genre: "Adventure", id: 21 },
+  { genre: "RPG", id: 122 },
+  { genre: "Strategy", id: 9 },
+  { genre: "Indie", id: 492 },
+  { genre: "Casual", id: 597 },
+  { genre: "Simulation", id: 599 },
+  { genre: "Horror", id: 1667 },
+  { genre: "Sports", id: 701 },
+  { genre: "Racing", id: 699 },
+  { genre: "Multiplayer", id: 3859 },
+  { genre: "Co-op", id: 1685 },
+  { genre: "Free to Play", id: 113 },
+  { genre: "Early Access", id: 493 },
+  { genre: "Open World", id: 1695 },
+  { genre: "Turn-Based", id: 1677 },
+];
+
+const sortOptions = [
+  { label: "Popularity (most to least)", value: "Popularity_DESC" },
+  { label: "Reviews (most to least)", value: "Reviews_DESC" },
+];
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const { games, setGames } = useGamesContext();
+  const [selectedTags, setSelectedTags] = useState<number[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [sortBy, setSortBy] = useState<string>("Popularity_DESC");
+  const [gameDetails, setGameDetails] = useState<{
+    gameId: number;
+    name: string;
+    about: string;
+    categories: { id: number; description: string }[];
+    publishers: string[];
+    recommendations: { total: number };
+    screenShots: {
+      id: number;
+      path_full: string;
+      path_thumbnail: string;
+    }[];
+    steam_appid: number;
+  } | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
+  const [selectedOs, setSelectedOs] = useState<string>("win");
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const fetchGames = useCallback(
+    (tags: number[], sortBy: string, selectedOs: string) => {
+      let cancelled = false;
+      let start = 0;
+      const count = 100;
+      const tagsQuery = tags.length
+        ? encodeURIComponent(tags.join(","))
+        : undefined;
+
+      const fetchPage = async () => {
+        if (cancelled) return;
+
+        const data = await fetchSteamGames(
+          selectedOs,
+          start,
+          count,
+          tagsQuery,
+          sortBy
+        );
+        if (!data || data.length === 0) return;
+        setLoading(false);
+        if (!cancelled) {
+          setGames((prev) => [...prev, ...data]);
+          start += count;
+          await fetchPage();
+        }
+      };
+
+      setGames([]);
+      setLoading(true);
+
+      fetchPage().finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+      return () => {
+        cancelled = true;
+      };
+    },
+    [setGames]
+  );
+
+  useEffect(() => {
+    const cancel = fetchGames(selectedTags, sortBy, selectedOs);
+    return () => cancel();
+  }, [selectedTags, sortBy, selectedOs, fetchGames]);
+
+  const handleCheckboxChange = (tagId: number) => {
+    setSelectedTags((prev) =>
+      prev.includes(tagId)
+        ? prev.filter((id) => id !== tagId)
+        : [...prev, tagId]
+    );
+  };
+  console.log(games);
+  const getGameDetails = async (appId: number) => {
+    console.log("the function called");
+    setGameDetails(null);
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const data = (await fetchGameDetails(appId)) as any;
+    console.log(data);
+    if (data) {
+      setGameDetails({
+        gameId: appId,
+        name: data.name,
+        about: data.about_the_game,
+        categories: data.categories,
+        publishers: data.publishers,
+        recommendations: data.recommendations,
+        screenShots: data.screenshots,
+        steam_appid: data.steam_appid,
+      });
+    }
+  };
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDetailsOpen(false);
+        setGameDetails(null);
+      }
+    };
+
+    if (detailsOpen) {
+      // lock background scroll
+      document.body.style.overflow = "hidden";
+      // listen for ESC
+      window.addEventListener("keydown", handleEsc);
+    } else {
+      document.body.style.overflow = "";
+    }
+
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [detailsOpen]);
+
+  return (
+    <div className="flex flex-col text-white min-h-[100vh] bg-[#1c2133] items-center w-full overflow-hidden">
+      {/* Filter checkboxes */}
+      <div className="p-8 flex flex-col gap-8">
+        <img
+          src={"/1758312460783s67lobf2l.png"}
+          alt="logo"
+          className="w-[250px]"
+        ></img>
+        <div className="flex flex-col gap-4">
+          <p className="text-[22px]">Genres</p>
+          <div className="mb-4 flex flex-wrap gap-4">
+            {steamTags.map((filter, index) => (
+              <label
+                key={index}
+                className="flex items-center gap-2 cursor-pointer"
+              >
+                <input
+                  className="
+    w-5 h-5
+    appearance-none
+    rounded
+    border-2 border-gray-400
+    bg-[#474f6b] cursor-pointer
+    checked:bg-[#8badc0]
+    transition-colors
+  "
+                  type="checkbox"
+                  checked={selectedTags.includes(filter.id)}
+                  onChange={() => handleCheckboxChange(filter.id)}
+                />
+                {filter.genre}
+              </label>
+            ))}
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        <div className="flex flex-col gap-4">
+          <p className="text-[22px]">Platform:</p>
+          <div className="mb-4 flex flex-wrap gap-4">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                className="
+    w-5 h-5
+    appearance-none
+    rounded-full
+    border-2 border-gray-400
+    bg-[#474f6b] cursor-pointer
+    checked:bg-[#8badc0]
+    transition-colors
+  "
+                type="checkbox"
+                checked={selectedOs === "win"}
+                onChange={() => setSelectedOs("win")}
+              />
+              Windows
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                className="
+    w-5 h-5 cursor-pointer
+    appearance-none
+    rounded-full
+    border-2 border-gray-400
+    bg-[#474f6b]
+    checked:bg-[#8badc0]
+    transition-colors
+  "
+                type="checkbox"
+                checked={selectedOs === "mac"}
+                onChange={() => setSelectedOs("mac")}
+              />
+              MacOs
+            </label>
+          </div>
+        </div>
+        <div className="mb-4">
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="border bg-[#474f6b] rounded p-1"
+          >
+            {sortOptions.map((opt, index) => (
+              <option
+                key={index}
+                value={opt.value}
+                className="bg-[#474f6b] text-white"
+              >
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {loading || !games ? (
+          <p>Loading games...</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-7">
+            {games.map((game, index) => (
+              <div
+                key={index}
+                className="rounded-lg cursor-pointer bg-[#474f6b] shadow-md hover:filter hover:brightness-75 transition duration-200"
+                onClick={() => {
+                  if (game.id) {
+                    setDetailsOpen(true);
+                    getGameDetails(game.id);
+                  }
+                }}
+              >
+                <img
+                  src={game.logo}
+                  alt={game.name}
+                  className="h-auto w-full object-contain"
+                />
+                <div className="p-2">
+                  <h3 className="text-sm font-semibold">{game.name}</h3>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <GameDetailsModal
+        open={detailsOpen}
+        gameDetails={gameDetails}
+        onClose={() => {
+          setDetailsOpen(false);
+          setGameDetails(null);
+        }}
+      />
     </div>
   );
 }
